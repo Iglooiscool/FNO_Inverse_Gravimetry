@@ -20,28 +20,69 @@ def build_experiment_model(args: argparse.Namespace, data, device: torch.device)
 
     if args.model == "fno":
         builder = build_cartesian_fno if args.representation == "cartesian" else build_polar_fno
-        model = builder(args.n_modes, args.hidden_channels, args.layers).to(device)
+        settings = {
+            "n_modes": args.n_modes or 16,
+            "hidden_channels": args.hidden_channels or 32,
+            "layers": args.layers or 4,
+        }
+        model = builder(settings["n_modes"], settings["hidden_channels"], settings["layers"]).to(device)
         adapter = build_input_adapter(
             args.representation, data.axis, data.radii, data.angles, data.measurement_points, device
         )
-        return model, lambda measurements: model(adapter(measurements))
+        return model, lambda measurements: model(adapter(measurements)), settings
 
+    settings = {
+        "latent_size": args.gino_latent_size,
+        "n_modes": args.n_modes or 8,
+        "hidden_channels": args.hidden_channels or 16,
+        "layers": args.layers or 3,
+        "input_radius": args.gino_input_radius,
+        "output_radius": args.gino_output_radius,
+        "use_torch_scatter": args.gino_use_torch_scatter,
+    }
     if args.representation == "cartesian":
         model = build_cartesian_gino(
-            data.axis, data.measurement_points, args.gino_latent_size, args.n_modes, args.hidden_channels, args.layers
+            data.axis,
+            data.measurement_points,
+            latent_size=settings["latent_size"],
+            n_modes=settings["n_modes"],
+            hidden_channels=settings["hidden_channels"],
+            n_layers=settings["layers"],
+            input_radius=settings["input_radius"],
+            output_radius=settings["output_radius"],
+            use_torch_scatter=settings["use_torch_scatter"],
         ).to(device)
     else:
         model = build_polar_gino(
-            data.radii, data.angles, data.measurement_points, args.gino_latent_size, args.n_modes, args.hidden_channels, args.layers
+            data.radii,
+            data.angles,
+            data.measurement_points,
+            latent_size=settings["latent_size"],
+            n_modes=settings["n_modes"],
+            hidden_channels=settings["hidden_channels"],
+            n_layers=settings["layers"],
+            input_radius=settings["input_radius"],
+            output_radius=settings["output_radius"],
+            use_torch_scatter=settings["use_torch_scatter"],
         ).to(device)
-    return model, model
+    settings["neighbor_stats"] = model.neighbor_stats
+    return model, model, settings
 
 
 def run(args: argparse.Namespace) -> None:
     torch.manual_seed(args.seed)
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    data = load_benchmark(args.dataset, args.representation, args.batch_size, device.type == "cuda", args.num_workers)
-    model, forward_batch = build_experiment_model(args, data, device)
+    data = load_benchmark(
+        args.dataset,
+        args.representation,
+        args.batch_size,
+        device.type == "cuda",
+        args.num_workers,
+        args.max_train_samples,
+        args.max_validation_samples,
+        args.max_test_samples,
+    )
+    model, forward_batch, model_settings = build_experiment_model(args, data, device)
     output_projector = build_output_projector(args.representation, data.axis, device)
     loss_weights = make_loss_weights(args.representation, data.axis, data.radii, device)
     domain_mask = make_loss_weights("cartesian", data.axis, data.radii, device).bool()
@@ -78,6 +119,7 @@ def run(args: argparse.Namespace) -> None:
         "input_mean": data.input_mean.tolist(),
         "input_std": data.input_std.tolist(),
         "noise_sigma": noise_sigma,
+        "model_settings": model_settings,
         "history": result.history,
         "args": vars(args),
     }
@@ -94,14 +136,20 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--epochs", type=int, default=100)
     parser.add_argument("--batch-size", type=int, default=32)
     parser.add_argument("--learning-rate", type=float, default=1e-3)
-    parser.add_argument("--n-modes", type=int, default=12)
-    parser.add_argument("--hidden-channels", type=int, default=32)
-    parser.add_argument("--layers", type=int, default=4)
-    parser.add_argument("--gino-latent-size", type=int, default=32)
+    parser.add_argument("--n-modes", type=int)
+    parser.add_argument("--hidden-channels", type=int)
+    parser.add_argument("--layers", type=int)
+    parser.add_argument("--gino-latent-size", type=int, default=16)
+    parser.add_argument("--gino-input-radius", type=float, default=0.14)
+    parser.add_argument("--gino-output-radius", type=float, default=0.10)
+    parser.add_argument("--gino-use-torch-scatter", action="store_true")
     parser.add_argument("--validation-every", type=int, default=5)
     parser.add_argument("--patience", type=int, default=10)
     parser.add_argument("--min-epochs", type=int, default=20)
     parser.add_argument("--num-workers", type=int, default=0)
+    parser.add_argument("--max-train-samples", type=int)
+    parser.add_argument("--max-validation-samples", type=int)
+    parser.add_argument("--max-test-samples", type=int)
     parser.add_argument("--seed", type=int, default=42)
     return parser.parse_args()
 

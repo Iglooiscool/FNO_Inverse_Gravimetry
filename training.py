@@ -49,6 +49,12 @@ def weighted_loss(logits: torch.Tensor, targets: torch.Tensor, weights: torch.Te
     return (losses * weights).sum() / weights.expand_as(losses).sum()
 
 
+def copy_model_state(model: torch.nn.Module) -> dict:
+    """Copy parameter state while dropping NeuralOperator's non-parameter metadata."""
+
+    return {name: copy.deepcopy(value) for name, value in model.state_dict().items() if name != "_metadata"}
+
+
 def dice_iou(logits: torch.Tensor, targets: torch.Tensor, domain_mask: torch.Tensor) -> tuple[float, float]:
     """Measure binary reconstruction quality on the shared unit-disk domain."""
 
@@ -155,7 +161,7 @@ def train_model(
             best_validation_loss = validation_loss
             best_validation_dice = validation_dice
             best_validation_iou = validation_iou
-            best_state = copy.deepcopy(model.state_dict())
+            best_state = copy_model_state(model)
             wait_count = 0
         elif epoch >= config.min_epochs:
             wait_count += 1
@@ -163,7 +169,7 @@ def train_model(
                 print(f"Early stopping at epoch {epoch}.")
                 break
 
-    last_state = copy.deepcopy(model.state_dict())
+    last_state = copy_model_state(model)
     if best_state is not None:
         model.load_state_dict(best_state)
     _, test_dice, test_iou = evaluate_model(

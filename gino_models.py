@@ -32,6 +32,41 @@ def _polar_cell_centers(size: int) -> tuple[np.ndarray, np.ndarray]:
     return radii, angles
 
 
+class CachedGNOBlock(nn.Module):
+    """Reuse a GNO neighbor graph when its source and query geometry is fixed."""
+
+    def __init__(self, block: nn.Module, source_points: torch.Tensor, query_points: torch.Tensor):
+        super().__init__()
+        self.block = block
+        neighbors = block.neighbor_search(source_points, query_points, radius=block.radius)
+        self.neighbor_keys = tuple(neighbors)
+        for key, value in neighbors.items():
+            self.register_buffer(f"cached_{key}", value)
+        if block.pos_embedding is None:
+            source_features = source_points
+            query_features = query_points
+        else:
+            source_features = block.pos_embedding(source_points)
+            query_features = block.pos_embedding(query_points)
+        self.register_buffer("source_features", source_features)
+        self.register_buffer("query_features", query_features)
+
+    @property
+    def neighbor_count(self) -> int:
+        return int(getattr(self, "cached_neighbors_index").numel())
+
+    def forward(self, y: torch.Tensor, x: torch.Tensor, f_y: torch.Tensor | None = None) -> torch.Tensor:
+        """Apply the original integral transform without another neighbor search."""
+
+        neighbors = {key: getattr(self, f"cached_{key}") for key in self.neighbor_keys}
+        return self.block.integral_transform(
+            y=self.source_features,
+            x=self.query_features,
+            neighbors=neighbors,
+            f_y=f_y,
+        )
+
+
 class GravimetryGINO(nn.Module):
     """GINO wrapper mapping boundary measurements directly to a mask grid."""
 
@@ -46,6 +81,7 @@ class GravimetryGINO(nn.Module):
         n_layers: int,
         input_radius: float,
         output_radius: float,
+        use_torch_scatter: bool,
     ):
         super().__init__()
         self.register_buffer("input_geometry", input_geometry)
@@ -65,8 +101,22 @@ class GravimetryGINO(nn.Module):
             fno_hidden_channels=hidden_channels,
             fno_n_layers=n_layers,
             gno_use_open3d=False,
-            gno_use_torch_scatter=False,
+            gno_use_torch_scatter=use_torch_scatter,
         )
+        input_points = self.input_geometry.squeeze(0)
+        latent_points = self.latent_queries.squeeze(0).reshape(-1, 2)
+        output_points = self.output_queries.squeeze(0)
+        self.operator.gno_in = CachedGNOBlock(self.operator.gno_in, input_points, latent_points)
+        self.operator.gno_out = CachedGNOBlock(self.operator.gno_out, latent_points, output_points)
+
+    @property
+    def neighbor_stats(self) -> dict[str, int]:
+        """Expose fixed graph sizes for run summaries and radius tuning."""
+
+        return {
+            "input_edges": self.operator.gno_in.neighbor_count,
+            "output_edges": self.operator.gno_out.neighbor_count,
+        }
 
     def forward(self, measurements: torch.Tensor) -> torch.Tensor:
         """Convert batch x channels x sensors into batch x 1 x mask rows x columns."""
@@ -88,6 +138,9 @@ def build_cartesian_gino(
     n_modes: int = 12,
     hidden_channels: int = 32,
     n_layers: int = 4,
+    input_radius: float = 0.14,
+    output_radius: float = 0.10,
+    use_torch_scatter: bool = False,
 ) -> GravimetryGINO:
     """Build a GINO from unit-circle data to a Cartesian reconstruction grid."""
 
@@ -102,8 +155,9 @@ def build_cartesian_gino(
         n_modes,
         hidden_channels,
         n_layers,
-        input_radius=0.18,
-        output_radius=0.15,
+        input_radius=input_radius,
+        output_radius=output_radius,
+        use_torch_scatter=use_torch_scatter,
     )
 
 
@@ -115,6 +169,9 @@ def build_polar_gino(
     n_modes: int = 12,
     hidden_channels: int = 32,
     n_layers: int = 4,
+    input_radius: float = 0.14,
+    output_radius: float = 0.10,
+    use_torch_scatter: bool = False,
 ) -> GravimetryGINO:
     """Build a GINO with radius-angle latent and output grids in physical x-y space."""
 
@@ -129,6 +186,7 @@ def build_polar_gino(
         n_modes,
         hidden_channels,
         n_layers,
-        input_radius=0.18,
-        output_radius=0.15,
+        input_radius=input_radius,
+        output_radius=output_radius,
+        use_torch_scatter=use_torch_scatter,
     )

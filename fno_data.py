@@ -61,12 +61,25 @@ def _loader(
     )
 
 
+def _limit(values: np.ndarray, maximum: int | None) -> np.ndarray:
+    """Return a deterministic prefix for fast experiment smoke tests."""
+
+    if maximum is None:
+        return values
+    if maximum < 1:
+        raise ValueError("sample limits must be positive")
+    return values[:maximum]
+
+
 def load_benchmark(
     dataset_path: Path,
     representation: str,
     batch_size: int,
     use_cuda: bool,
     num_workers: int = 0,
+    max_train_samples: int | None = None,
+    max_validation_samples: int | None = None,
+    max_test_samples: int | None = None,
 ) -> BenchmarkLoaders:
     """Load one immutable benchmark without generating any new examples."""
 
@@ -95,6 +108,16 @@ def load_benchmark(
         axis = dataset["cartesian_axis"].copy()
         radii = dataset["polar_radii"].copy()
         angles = dataset["polar_angles"].copy()
+
+    train_measurements = _limit(train_measurements, max_train_samples)
+    validation_measurements = _limit(validation_measurements, max_validation_samples)
+    test_measurements = _limit(test_measurements, max_test_samples)
+    train_targets = _limit(train_targets, max_train_samples)
+    validation_targets = _limit(validation_targets, max_validation_samples)
+    test_targets = _limit(test_targets, max_test_samples)
+    train_cartesian_targets = _limit(train_cartesian_targets, max_train_samples)
+    validation_cartesian_targets = _limit(validation_cartesian_targets, max_validation_samples)
+    test_cartesian_targets = _limit(test_cartesian_targets, max_test_samples)
 
     pin_memory = use_cuda
     return BenchmarkLoaders(
