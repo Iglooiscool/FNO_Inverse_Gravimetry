@@ -58,7 +58,9 @@ class GravimetryGINO(nn.Module):
             gno_coord_dim=2,
             in_gno_radius=input_radius,
             out_gno_radius=output_radius,
-            fno_in_channels=3,
+            # The input GNO's linear transform multiplies its learned geometry
+            # features by the two real/imaginary boundary-measurement channels.
+            fno_in_channels=2,
             fno_n_modes=(n_modes, n_modes),
             fno_hidden_channels=hidden_channels,
             fno_n_layers=n_layers,
