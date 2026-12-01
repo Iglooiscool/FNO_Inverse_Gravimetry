@@ -1,7 +1,0 @@
-# Install only after confirming a compatible wheel for your PyTorch/CUDA build.
-# torch-scatter accelerates GINO graph aggregation.
-torch-scatter
-
-# NeuralOperator's current 2D GINO configuration does not use Open3D neighbor
-# search, so this package is not required for this project.
-# open3d

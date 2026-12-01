@@ -13,8 +13,7 @@ def save_fixed_benchmark_plot(
     targets: np.ndarray,
     names: tuple[str, ...],
     output_path: Path,
-    representation: str,
-    noise_sigma: float,
+    formulation: str,
 ) -> None:
     """Save true and reconstructed masks for the five fixed original shapes."""
 
@@ -28,6 +27,25 @@ def save_fixed_benchmark_plot(
         axes[1, index].set_axis_off()
     axes[0, 0].set_ylabel("True mask")
     axes[1, 0].set_ylabel("FNO probability")
-    figure.suptitle(f"{representation.title()} FNO fixed benchmark | noise sigma={noise_sigma:g}")
+    figure.suptitle(f"{formulation.title()} FNO fixed benchmark")
+    figure.savefig(output_path, dpi=160)
+    plt.close(figure)
+
+
+def save_training_history(history: dict[str, list[float]], output_path: Path) -> None:
+    """Save validation snapshots of loss and reconstruction metrics."""
+
+    epochs = range(1, len(history["validation_loss"]) + 1)
+    figure, axes = plt.subplots(1, 2, figsize=(10, 4), constrained_layout=True)
+    axes[0].plot(epochs, history["train_loss"], label="train loss")
+    axes[0].plot(epochs, history["validation_loss"], label="validation loss")
+    axes[0].set_xlabel("validation snapshot")
+    axes[0].set_ylabel("BCE loss")
+    axes[0].legend()
+    axes[1].plot(epochs, history["validation_dice"], label="Dice")
+    axes[1].plot(epochs, history["validation_iou"], label="IoU")
+    axes[1].set_xlabel("validation snapshot")
+    axes[1].set_ylim(0, 1)
+    axes[1].legend()
     figure.savefig(output_path, dpi=160)
     plt.close(figure)
