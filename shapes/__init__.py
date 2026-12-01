@@ -1,5 +1,6 @@
 from .shapes import (
     Annulus,
+    Circle,
     Ellipse,
     Rectangle,
     Shape,
@@ -10,6 +11,7 @@ from .shapes import (
 
 __all__ = [
     "Annulus",
+    "Circle",
     "Ellipse",
     "Rectangle",
     "Shape",

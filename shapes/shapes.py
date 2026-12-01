@@ -33,6 +33,24 @@ def rotated_coords(grid_x: np.ndarray, grid_y: np.ndarray, center: tuple[float, 
     
 
 @dataclass(frozen=True)
+class Circle(Shape):
+    """A filled circle defined by a radius and a center."""
+
+    radius: float
+    center: tuple[float, float] = (0.0, 0.0)
+
+    @property
+    def type(self) -> str:
+        return "circle"
+
+    def compute_mask(self, grid_x: np.ndarray, grid_y: np.ndarray) -> np.ndarray:
+        if self.radius <= 0:
+            raise ValueError("circle radius must be positive")
+        center_x, center_y = self.center
+        return (grid_x - center_x) ** 2 + (grid_y - center_y) ** 2 <= self.radius**2
+
+
+@dataclass(frozen=True)
 class Ellipse(Shape):
     """A rotated, filled ellipse."""
 
@@ -120,6 +138,8 @@ def sample_random_shape(rng: np.random.Generator, shape_type: str) -> Shape:
     """Sample one shape using the original project's parameter ranges."""
 
     center = lambda: (float(rng.uniform(-0.6, 0.6)), float(rng.uniform(-0.6, 0.6)))
+    if shape_type == "circle":
+        return Circle(float(rng.uniform(0.4, 0.55)), center())
     if shape_type == "ellipse":
         return Ellipse(float(rng.uniform(0.2, 0.8)), float(rng.uniform(0.1, 0.6)), float(rng.uniform(0, np.pi)), center())
     if shape_type == "rectangle":
@@ -136,6 +156,7 @@ def create_fixed_benchmark_shapes() -> list[tuple[str, Shape]]:
     """Return the original five fixed shapes used for visual comparison."""
 
     return [
+        ("circle", Circle(radius=0.5, center=(-0.1, -0.1))),
         ("ellipse", Ellipse(a=0.6, b=0.3, theta=np.pi / 4.0, center=(0.1, 0.1))),
         ("annulus", Annulus(outer_radius=0.7, inner_radius=0.3)),
         ("rectangle", Rectangle(width=0.8, height=0.4, theta=np.pi / 6.0, center=(0.2, -0.1))),

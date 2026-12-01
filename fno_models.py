@@ -14,11 +14,14 @@ def build_fno(n_modes: int = 16, hidden_channels: int = 64, n_layers: int = 4) -
 
 
 def to_fno_input_broadcast(gradients: torch.Tensor, grid_size: int = 32) -> torch.Tensor:
-    """Mean-pool each boundary channel and broadcast it over the output grid."""
+    """Broadcast real and imaginary boundary signals along complementary grid axes."""
 
     measurement_points = gradients.shape[1] // 2
     values = gradients.reshape(gradients.shape[0], 2, measurement_points)
-    return values.mean(dim=2, keepdim=True).unsqueeze(-1).expand(-1, -1, grid_size, grid_size)
+    values = functional.interpolate(values, size=grid_size, mode="linear", align_corners=True)
+    real_grid = values[:, 0].unsqueeze(1).expand(-1, grid_size, -1)
+    imaginary_grid = values[:, 1].unsqueeze(2).expand(-1, -1, grid_size)
+    return torch.stack((real_grid, imaginary_grid), dim=1)
 
 
 def to_fno_input_polar(gradients: torch.Tensor, grid_size: int = 32, angular_samples: int = 64) -> torch.Tensor:
